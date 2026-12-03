@@ -601,31 +601,51 @@ object MigratorManager {
         }
     }
 
-    fun getAvailableSpaceKb(path: String): Long {
+    // Use the same root/mount namespace as the backup scripts. Never walk up
+    // to /storage or /: those can be tmpfs and report unrelated capacity.
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+
+    fun getStorageSpaceKb(path: String): Pair<Long, Long> {
+        val requested = path.trimEnd('/')
+        if (!requested.startsWith("/") || requested.isBlank()) return 0L to 0L
         return try {
-            var file: File? = File(path)
-            while (file != null && !file.exists()) {
-                file = file.parentFile
+            if (!Shell.getShell().isRoot) return 0L to 0L
+            val primary = android.os.Environment.getExternalStorageDirectory().absolutePath
+            val external = Regex("^/storage/([^/]+)(?:/.*)?$").matchEntire(requested)
+            val rawExternal = Regex("^/mnt/media_rw/([^/]+)(?:/.*)?$").matchEntire(requested)
+            val volume = (rawExternal ?: external)?.groupValues?.get(1)
+            val isPrimary = requested == primary || requested.startsWith("$primary/") ||
+                requested == "/sdcard" || requested.startsWith("/sdcard/") ||
+                requested == "/storage/emulated/0" || requested.startsWith("/storage/emulated/0/") ||
+                requested == "/data/media/0" || requested.startsWith("/data/media/0/")
+            val removable = !isPrimary && volume != null && volume !in setOf("emulated", "self")
+            val candidates = when {
+                isPrimary -> listOf("/data/media/0", "/data")
+                removable -> listOf(requested, "/mnt/media_rw/$volume", "/storage/$volume")
+                else -> listOf(requested)
+            }.distinct()
+            for (candidate in candidates) {
+                val result = Shell.cmd("df -k " + shellQuote(candidate)).exec()
+                if (!result.isSuccess) continue
+                // Android toybox df: filesystem, 1K-blocks, used, available, use%, mountpoint.
+                val row = result.out.lastOrNull { it.trim().split(Regex("\\s+")).size >= 6 } ?: continue
+                val match = Regex("^.+?\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+\\d+%\\s+(.+)$")
+                    .matchEntire(row.trim()) ?: continue
+                val mount = match.groupValues[4].trim()
+                if (removable && mount.split('/').none { it.equals(volume, ignoreCase = true) }) continue
+                val total = match.groupValues[1].toLongOrNull() ?: continue
+                val free = match.groupValues[3].toLongOrNull() ?: continue
+                if (total > 0 && free in 0L..total) return free to total
             }
-            val stat = android.os.StatFs(file?.absolutePath ?: "/")
-            (stat.availableBlocksLong * stat.blockSizeLong) / 1024
+            0L to 0L
         } catch (_: Exception) {
-            0L
+            0L to 0L
         }
     }
 
-    fun getTotalSpaceKb(path: String): Long {
-        return try {
-            var file: File? = File(path)
-            while (file != null && !file.exists()) {
-                file = file.parentFile
-            }
-            val stat = android.os.StatFs(file?.absolutePath ?: "/")
-            (stat.blockCountLong * stat.blockSizeLong) / 1024
-        } catch (_: Exception) {
-            0L
-        }
-    }
+    fun getAvailableSpaceKb(path: String): Long = getStorageSpaceKb(path).first
+
+    fun getTotalSpaceKb(path: String): Long = getStorageSpaceKb(path).second
 
     private fun getDetailedPackageSizes(context: Context, packageName: String): Pair<Long, Long> {
         try {
