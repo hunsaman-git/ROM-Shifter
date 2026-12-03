@@ -28,7 +28,7 @@ jobs:
         run: |
           sdkmanager --list --channel=3 > /tmp/sdk-packages.txt
           grep -E "platforms;android-(37|Cinnamon)|build-tools;37" /tmp/sdk-packages.txt || true
-          sdkmanager --channel=3 "platforms;android-37"
+          sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
       - name: Prepare disposable test signing key
         run: |
           keytool -genkeypair -keystore app/release.keystore -storepass android -keypass android -alias shifter-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=ROM Shifter Test"
