@@ -49,7 +49,7 @@ object SettingsManager {
             fi
             touch "${'$'}new/.shifter_dir"
         """.trimIndent()
-        val result = Shell.cmd(command).exec()
+        val result = Shell.cmd("sh -c " + shellQuote(command)).exec()
         check(result.isSuccess) { "Backup copy failed; source retained" }
         prefs.edit { putString("base_path", newPath) }
     }
