@@ -1298,7 +1298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isRunning = true,
                     currentAction = "Moving Backups...",
-                    currentStep = "Moving files to new location...",
+                    currentStep = "Copying files; original backups retained...",
                     progress = -1
                 )
             }
@@ -1306,10 +1306,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             try {
                 SettingsManager.migrateFolder(oldPath, newPath, prefs)
-                Shell.cmd("su -c 'mkdir -p \"$newPath\" && touch \"$newPath/.shifter_dir\"'").exec()
+
                 _savedPath.value = newPath
                 updateStorageInfo()
-                showCompletionNotification("Migration Complete", "Backups moved to $newPath")
+                showCompletionNotification("Migration Complete", "Backups copied to $newPath; source retained")
             } catch (_: Exception) {
                 _uiState.update { it.copy(currentAction = "Migration Failed") }
                 cancelNotification()
@@ -1752,8 +1752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 state.migratorMode == MigratorMode.SYSTEMIZE
             ) "/data" else _savedPath.value
 
-        val freeKb = MigratorManager.getAvailableSpaceKb(targetPath)
-        val totalKb = MigratorManager.getTotalSpaceKb(targetPath)
+        val (freeKb, totalKb) = MigratorManager.getStorageSpaceKb(targetPath)
         val usedKb = if (totalKb > freeKb) totalKb - freeKb else 0L
 
         _uiState.value = _uiState.value.copy(
