@@ -11,12 +11,47 @@ object SettingsManager {
         return "${Environment.getExternalStorageDirectory().absolutePath}/Shifter"
     }
 
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+
+    // Retain the source on purpose: a failed cross-volume copy must not
+    // destroy the only known-good backup. Never overwrite existing backups.
     fun migrateFolder(oldPath: String, newPath: String, prefs: SharedPreferences) {
-        if (oldPath != newPath && oldPath.isNotBlank() && newPath.isNotBlank()) {
-            Shell.cmd("mkdir -p '$newPath' && touch '$newPath/.shifter_dir'").exec()
-            Shell.cmd("mv '$oldPath'/* '$newPath'/ 2>/dev/null; rm -rf '$oldPath'").exec()
-            prefs.edit { putString("base_path", newPath) }
-        }
+        if (oldPath.trimEnd('/') == newPath.trimEnd('/')) return
+        require(oldPath.startsWith("/") && newPath.startsWith("/") &&
+            oldPath.trimEnd('/').isNotEmpty() && newPath.trimEnd('/').isNotEmpty())
+        check(Shell.getShell().isRoot) { "Root access is required" }
+
+        val command = """
+            set -e
+            old=${shellQuote(oldPath)}
+            new=${shellQuote(newPath)}
+            mkdir -p "${'$'}new"
+            new_real=${'$'}(realpath "${'$'}new")
+            if [ -e "${'$'}old" ]; then
+                [ -d "${'$'}old" ]
+                old_real=${'$'}(realpath "${'$'}old")
+                if [ "${'$'}old_real" != "${'$'}new_real" ]; then
+                    case "${'$'}new_real/" in "${'$'}old_real/"*) exit 1 ;; esac
+                    case "${'$'}old_real/" in "${'$'}new_real/"*) exit 1 ;; esac
+                    for entry in "${'$'}old"/.[!.]* "${'$'}old"/..?* "${'$'}old"/*; do
+                        [ -e "${'$'}entry" ] || [ -L "${'$'}entry" ] || continue
+                        name=${'$'}{entry##*/}
+                        [ "${'$'}name" = ".shifter_dir" ] && continue
+                        [ ! -e "${'$'}new/${'$'}name" ] && [ ! -L "${'$'}new/${'$'}name" ] || exit 1
+                    done
+                    for entry in "${'$'}old"/.[!.]* "${'$'}old"/..?* "${'$'}old"/*; do
+                        [ -e "${'$'}entry" ] || [ -L "${'$'}entry" ] || continue
+                        name=${'$'}{entry##*/}
+                        [ "${'$'}name" = ".shifter_dir" ] && continue
+                        cp -R "${'$'}entry" "${'$'}new/${'$'}name"
+                    done
+                fi
+            fi
+            touch "${'$'}new/.shifter_dir"
+        """.trimIndent()
+        val result = Shell.cmd(command).exec()
+        check(result.isSuccess) { "Backup copy failed; source retained" }
+        prefs.edit { putString("base_path", newPath) }
     }
 
     fun autoDetectFolder(prefs: SharedPreferences): String? {
