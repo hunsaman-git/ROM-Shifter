@@ -14,12 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install Android SDK 37
-        run: sdkmanager "platforms;android-37"
+        run: sdkmanager --channel=3 "platforms;android-37"
       - name: Prepare disposable test signing key
         run: |
           keytool -genkeypair -keystore app/release.keystore -storepass android -keypass android -alias shifter-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=ROM Shifter Test"
