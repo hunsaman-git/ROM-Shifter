@@ -21,7 +21,7 @@ android {
         } catch (_: Exception) {
             10
         }
-        versionName = "Eevee"
+        versionName = "Eevee 179.1-hsmn"
     }
 
     val keystoreProperties = Properties()
